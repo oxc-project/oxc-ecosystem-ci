@@ -182,7 +182,7 @@ jobs:
       - name: Configure PATH for local oxfmt
         run: echo "$GITHUB_WORKSPACE/${{ matrix.path }}/node_modules/.bin" >> "$GITHUB_PATH"
 
-      # --- Phase 1: oxfmt@latest (informational, never fails the job) ---
+      # --- Phase 1: oxfmt@latest (informational: fails the job only when it could not be installed) ---
       - name: Install oxfmt@latest
         id: install-latest
         continue-on-error: true
@@ -279,10 +279,13 @@ jobs:
         continue-on-error: true
         working-directory: ${{ matrix.path }}
         env:
+          LATEST_INSTALLED: ${{ steps.install-latest.outcome == 'success' }}
           LATEST_EXIT: ${{ steps.run-latest.outputs.exit-code }}
           MAIN_EXIT: ${{ steps.run-main.outputs.exit-code }}
         run: |
           git diff > /tmp/main.diff
+          # No oxfmt@latest to compare with (see `Fail if oxfmt@latest not installed`); Phase 3 still needs /tmp/main.diff
+          [ "$LATEST_INSTALLED" = "true" ] || exit 0
           if [ "$MAIN_EXIT" != "$LATEST_EXIT" ]; then
             echo "$(oxfmt --version) (main) exit code ($MAIN_EXIT) differs from oxfmt@latest ($LATEST_EXIT)."
             exit 1
@@ -347,6 +350,14 @@ jobs:
           fi
 
       # --- Summary steps: drive job conclusion and the comment table ---
+      # Not an oxfmt result (e.g. an npm registry timeout), but nothing was compared against oxfmt@latest:
+      # fail so that the job can be re-run alone, and a scheduled run does not pass without its drift check.
+      - name: Fail if oxfmt@latest not installed
+        if: ${{ !cancelled() && steps.install-latest.outcome != 'success' }}
+        run: |
+          echo "Failing because oxfmt@latest could not be installed, nothing was compared against it (see Phase 1 above)."
+          exit 1
+
       - name: Fail if oxfmt@latest panicked
         if: ${{ !cancelled() && steps.run-latest.outcome == 'failure' && fromJSON(steps.run-latest.outputs.exit-code) >= 128 }}
         run: |
@@ -462,15 +473,19 @@ jobs:
                 const suite = job.name.slice(5);
                 const failed = (name) => job.steps?.find((s) => s.name === name)?.conclusion === "failure";
                 const noted = job.steps?.find((s) => s.name === "Note oxfmt (main) differs from oxfmt@latest")?.conclusion === "success";
+                // Not installed: Phase 1 is skipped and nothing is compared against it, which must not read as a pass
+                const noLatest = failed("Fail if oxfmt@latest not installed");
                 // main column has no :warning: state: an error on main is not the ref's concern,
                 // it surfaces as drift (yellow) here and fails the scheduled runs that watch main
                 const main = failed("Fail if oxfmt (main) panicked") ? ":boom:"
                   : failed("Fail if oxfmt (main) differs from oxfmt@latest") ? emoji.failure
                   : noted ? ":yellow_square:"
+                  : noLatest ? ":grey_question:"
                   : emoji.success;
                 return {
                   suite,
-                  latest: phaseConclusion(job, "Fail if oxfmt@latest panicked", "Fail if oxfmt@latest errored", "Fail if oxfmt@latest differs from repo"),
+                  latest: noLatest ? ":grey_question:"
+                    : phaseConclusion(job, "Fail if oxfmt@latest panicked", "Fail if oxfmt@latest errored", "Fail if oxfmt@latest differs from repo"),
                   main,
                   ref: phaseConclusion(job, "Fail if oxfmt (ref) panicked", "Fail if oxfmt (ref) errored", "Check diff (ref vs main)"),
                   link: job.html_url,
@@ -485,7 +500,7 @@ jobs:
             |-------|:---:|:---:|:---:|
             ${result.map((r) => `| [${r.suite}](${r.link}) | ${r.latest} | ${r.main} | ${r.ref} |`).join("\n")}
 
-            :boom: = panic, :warning: = error e.g. parse error (main/branch columns: only new errors), :x: = diff or exit code mismatch, :yellow_square: = differs from oxfmt@latest (merged-but-unreleased changes)
+            :boom: = panic, :warning: = error e.g. parse error (main/branch columns: only new errors), :x: = diff or exit code mismatch, :yellow_square: = differs from oxfmt@latest (merged-but-unreleased changes), :grey_question: = oxfmt@latest could not be installed, nothing compared against it (re-run the job)
             `;
             await core.summary.addRaw(body).write();
             return body;
