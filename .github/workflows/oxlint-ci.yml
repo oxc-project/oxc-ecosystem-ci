@@ -202,7 +202,7 @@ jobs:
       - name: Run
         working-directory: ${{ matrix.path }}
         env:
-          # For Vite+ repos on `vite-plus` < 1.5.0, see the script.
+          # For Vite+ repos on `vite-plus` < 1.10.0, see the script.
           # Per step, as `$GITHUB_ENV` rejects `NODE_OPTIONS`.
           NODE_OPTIONS: --import ${{ github.workspace }}/oxc-ecosystem-ci/scripts/vite-plus-compat/register.mjs
         run: ${{ matrix.command }}
