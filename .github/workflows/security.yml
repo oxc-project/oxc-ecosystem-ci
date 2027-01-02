@@ -21,4 +21,4 @@ jobs:
     name: Security Analysis
     runs-on: ubuntu-latest
     steps:
-      - uses: oxc-project/security-action@5ae2aff283973db4e723407dc7ffeb8b48d69afe # v1.0.12
+      - uses: oxc-project/security-action@0e005771c2a5fc41ec87f5fc6a55a309e940d035 # v1.0.13
